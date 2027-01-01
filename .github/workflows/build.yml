@@ -1,0 +1,63 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ekstrak zip
+        run: |
+          ZIP=$(ls rakdapur*.zip 2>/dev/null | sort -V | tail -n 1)
+          test -n "$ZIP" || { echo "Zip rakdapur belum ada"; exit 1; }
+          unzip -q -o "$ZIP" -d proyek
+
+      - name: Ganti pengaturan build
+        run: |
+          cat > proyek/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  gradlePluginPortal()
+                  maven { url = 'https://maven.neoforged.net/releases' }
+              }
+          }
+          rootProject.name = 'rakdapur'
+          EOF
+          cat > proyek/build.gradle <<'EOF'
+          plugins {
+              id 'java-library'
+              id 'net.neoforged.moddev.legacyforge' version '2.0.91'
+          }
+          group = 'id.rakdapur'
+          version = '1.0.0'
+          base { archivesName = 'rakdapur-forge-1.20.1' }
+          java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+          legacyForge {
+              version = '1.20.1-47.3.0'
+              mods {
+                  rakdapur { sourceSet sourceSets.main }
+              }
+          }
+          tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+          EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Build mod
+        run: gradle -p proyek build --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rakdapur-jar
+          path: proyek/build/libs/*.jar
+          if-no-files-found: error
